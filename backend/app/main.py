@@ -22,6 +22,12 @@ try:
     # Initialize admin user on startup
     admin.init_admin(db)
 
+    # Seed the database automatically if it is empty (e.g. first deploy)
+    if db.query(models.Book).count() == 0:
+        from app.seed import seed_database
+        seed_database(500)
+        print("Database was empty — seeded 500 sample books.")
+
     # Pre-generate embeddings
     emb_service = EmbeddingService(db)
     emb_service.ensure_embeddings_generated()
