@@ -1,0 +1,1 @@
+{ "compilerOptions": { "moduleCompatibility": "ESNext", "module": "ESNext", "resolveJsonModule": true, "isolatedModules": true, "noEmit": true, "declaration": false } }

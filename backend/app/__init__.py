@@ -1,0 +1,1 @@
+"""Smart Library Book Finder application package."""

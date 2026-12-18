@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <circle cx="50" cy="50" r="45" fill="none" stroke="#D4AF37" stroke-width="4"/>
+  <path d="M35 45 L45 55 L65 35" stroke="#1A1A1A" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <circle cx="42" cy="48" r="3" fill="#1A1A1A"/>
+  <circle cx="52" cy="52" r="3" fill="#1A1A1A"/>
+  <text x="50" y="85" font-family="Fraunces, serif" font-size="12" fill="#0C2340" text-anchor="middle" font-weight="600">SLBF</text>
+</svg>
