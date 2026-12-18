@@ -12,26 +12,21 @@ cd smart-library-book-finder/backend
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 
-# Install dependencies
-pip install --upgrade pip
+# Install dependencies (may require internet)
 pip install -r requirements.txt
 
-# Copy .env.example to .env and configure
+# Set up environment variables
 Copy-Item .env.example .env
 # Edit .env with your admin credentials
-```
+notepad .env
 
-## Initialize Database with Sample Data
-
-```powershell
-# Create tables and seed with 500 sample books
+# Create database and seed with sample data
 python -m app.seed
 ```
 
 ## Run the Server
 
 ```powershell
-# Start FastAPI server
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -44,9 +39,9 @@ API will be available at http://localhost:8000
 - `GET /api/books` - List books (paginated)
 - `GET /api/books/{id}` - Get book details
 - `GET /api/books/search` - Search books
-- `POST /api/books` - Create book (requires admin auth)
-- `PUT /api/books/{id}` - Update book (requires admin auth)
-- `DELETE /api/books/{id}` - Delete book (requires admin auth)
+- `POST /api/books` - Create book
+- `PUT /api/books/{id}` - Update book
+- `DELETE /api/books/{id}` - Delete book
 - `GET /api/categories` - List categories
 - `GET /api/categories/{name}/books` - Books by category
 - `POST /api/admin/login` - Admin login (OAuth2 form)
@@ -66,6 +61,15 @@ API will be available at http://localhost:8000
 ## Testing
 
 ```powershell
-# Run pytest tests
-pytest tests/
+pip install pytest pytest-asyncio httpx
+pytest tests/ -v
 ```
+
+## Database Models
+
+- **Book**: id, title, description, isbn, publisher, publication_year, is_sample, availability
+- **Category**: id, name, description
+- **Author**: id, name, biography
+- **Location**: id, building, floor, section, rack, shelf
+- **Admin**: id, username, hashed_password
+- **SearchLog**: id, query, result_count, timestamp

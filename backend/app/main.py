@@ -11,14 +11,21 @@ load_dotenv()
 from app.routers import books, categories, admin, assistant
 from app.database import engine, SessionLocal, Base
 from app import models
+from app.search_engine import EmbeddingService
 
 # Create tables
 Base.metadata.create_all(bind=engine)
 
-# Initialize admin user on startup
+# Initialize services
 db = SessionLocal()
 try:
+    # Initialize admin user on startup
     admin.init_admin(db)
+
+    # Pre-generate embeddings
+    emb_service = EmbeddingService(db)
+    emb_service.ensure_embeddings_generated()
+    print(f"Initialized embeddings for {len(emb_service.embeddings)} books")
 finally:
     db.close()
 

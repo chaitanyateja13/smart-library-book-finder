@@ -6,22 +6,23 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app import models
+from app.search_engine import EmbeddingService
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 
 
-# Simple keyword-based assistant responses (no LLM API needed)
-ASSISTANT_KEYWORDS = {
-    "python": ["Python Programming", "Learn Python", "Python for Beginners"],
+# Topic keywords for query understanding
+TOPIC_KEYWORDS = {
+    "python": ["Python Programming", "Learn Python", "Python for Beginners", "Coding in Python"],
     "java": ["Java Programming", "Java for Beginners", "Core Java"],
-    "javascript": ["JavaScript", "Web Development", "React"],
-    "machine learning": ["Machine Learning", "Deep Learning", "AI"],
+    "javascript": ["JavaScript", "Web Development", "React", "Node.js"],
+    "machine learning": ["Machine Learning", "Deep Learning", "AI", "Neural Networks"],
     "artificial intelligence": ["Artificial Intelligence", "Machine Learning"],
-    "data science": ["Data Science", "Data Analysis", "Statistics"],
-    "web development": ["Web Development", "HTML", "CSS", "JavaScript"],
-    "programming": ["Programming Fundamentals", "Learn to Code", "Python"],
-    "database": ["Database", "SQL", "MongoDB"],
-    "cybersecurity": ["Cybersecurity", "Security", "Network Security"],
+    "data science": ["Data Science", "Data Analysis", "Statistics", "Pandas"],
+    "web development": ["Web Development", "HTML", "CSS", "JavaScript", "React"],
+    "programming": ["Programming Fundamentals", "Learn to Code", "Python", "Java"],
+    "database": ["Database", "SQL", "MongoDB", "Database Systems"],
+    "cybersecurity": ["Cybersecurity", "Security", "Network Security", "Encryption"],
     "math": ["Mathematics", "Calculus", "Statistics", "Linear Algebra"],
     "physics": ["Physics", "Modern Physics"],
     "chemistry": ["Chemistry", "Organic Chemistry"],
@@ -32,14 +33,14 @@ ASSISTANT_KEYWORDS = {
 }
 
 
-def extract_keywords(query: str) -> List[str]:
-    """Extract relevant keywords from user query."""
+def extract_topics(query: str) -> List[str]:
+    """Extract relevant topics from user query."""
     query_lower = query.lower()
-    keywords = []
-    for keyword, related_terms in ASSISTANT_KEYWORDS.items():
+    topics = []
+    for keyword, related_terms in TOPIC_KEYWORDS.items():
         if keyword in query_lower:
-            keywords.extend(related_terms)
-    return list(set(keywords))
+            topics.extend(related_terms)
+    return list(set(topics))
 
 
 @router.get("/query")
@@ -56,35 +57,33 @@ async def assistant_query(
             "has_results": False
         }
 
-    # Search by title/description for keyword matches
-    query_lower = q.lower()
+    # Use semantic search for better results
+    emb_service = EmbeddingService(db)
 
-    # Get keywords to search for
-    search_terms = extract_keywords(q)
+    # Generate query embedding
+    query_embedding = emb_service._load_model().encode(q, convert_to_numpy=True)
 
-    # Build search query
-    books_query = db.query(models.Book)
+    # Get all books
+    all_books = db.query(models.Book).all()
 
-    # Try direct title/description search
-    search_results = books_query.filter(
-        models.Book.title.ilike(f"%{q}%") |
-        (models.Book.description != None & models.Book.description.ilike(f"%{q}%"))
-    ).all()
+    # Calculate semantic scores
+    scored_books = []
+    for book in all_books:
+        book_embedding = emb_service._get_or_generate_embedding(book.id, book)
+        semantic_score = emb_service.cosine_similarity(query_embedding, book_embedding)
 
-    # If no direct matches, try category-based search
-    if not search_results and search_terms:
-        from sqlalchemy import or_
-        search_conditions = []
-        for term in search_terms[:3]:  # Limit to top 3 terms
-            search_conditions.append(
-                or_(
-                    models.Book.title.ilike(f"%{term}%"),
-                    models.Book.description.ilike(f"%{term}%")
-                )
-            )
+        # Keyword bonus for title match
+        keyword_bonus = 0.0
+        if q.lower() in (book.title or "").lower():
+            keyword_bonus = 0.3
 
-        if search_conditions:
-            search_results = books_query.filter(or_(*search_conditions)).limit(5).all()
+        final_score = semantic_score + keyword_bonus
+        if final_score > 0.1:
+            scored_books.append((book, final_score))
+
+    # Sort by score descending
+    scored_books.sort(key=lambda x: x[1], reverse=True)
+    search_results = [b for b, s in scored_books[:10]]
 
     # Build grounded response
     if search_results:
@@ -119,11 +118,12 @@ async def assistant_query(
         }
 
     # No results found - grounded response
+    total_books = db.query(models.Book).count()
     return {
         "query": q,
         "response": f"""I searched our library catalogue for books related to "{q}" but found no matches.
 
-Our AI has only access to the {db.query(models.Book).count()} sample records currently in the system. The catalogue covers:
+Our AI has only access to the {total_books} sample records currently in the system. The catalogue covers:
 - Computer Science & Programming
 - Mathematics & Physics
 - Biology & Chemistry

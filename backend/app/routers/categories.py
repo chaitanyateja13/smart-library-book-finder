@@ -25,6 +25,36 @@ async def list_categories(db: Session = Depends(get_db)):
     ]
 
 
+@router.get("/stats", response_model=dict)
+async def get_category_stats(db: Session = Depends(get_db)):
+    """Get category statistics for analytics."""
+    total_categories = db.query(models.Category).count()
+    total_books = db.query(models.Book).count()
+    available_books = db.query(models.Book).filter(models.Book.availability == 'Available').count()
+    unavailable_books = db.query(models.Book).filter(models.Book.availability != 'Available').count()
+
+    # Get top categories by book count
+    category_counts = db.query(
+        models.Category.name,
+        models.Category.id,
+    ).join(
+        models.book_categories,
+        models.Category.id == models.book_categories.c.category_id
+    ).group_by(
+        models.Category.id, models.Category.name
+    ).order_by(
+        models.book_categories.c.book_id.desc()
+    ).limit(10).all()
+
+    return {
+        "total_categories": total_categories,
+        "total_books": total_books,
+        "available_books": available_books,
+        "unavailable_books": unavailable_books,
+        "categories": [{"name": c[0], "id": c[1]} for c in category_counts]
+    }
+
+
 @router.get("/{category_name}/books", response_model=List[dict])
 async def get_category_books(
     category_name: str,

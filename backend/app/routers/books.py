@@ -1,4 +1,4 @@
-"""Books router for CRUD operations and search."""
+"""Books router for CRUD operations and semantic search."""
 
 from typing import List, Optional
 from datetime import datetime
@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, field_serializer
 
 from app.database import get_db
 from app import models
+from app.search_engine import EmbeddingService
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -87,11 +88,12 @@ class BookDetailResponse(BaseModel):
     updated_at: Optional[datetime] = None
     location: Optional[dict] = None
 
-    @field_serializer('created_at', 'updated_at', when_used='json')
-    def serialize_datetime(self, value):
-        if value is None:
-            return None
-        return value.isoformat() if hasattr(value, 'isoformat') else str(value)
+
+class RecommendationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    query: str
+    recommendations: List[BookResponse]
 
 
 def get_or_create_category(db: Session, name: str):
@@ -194,18 +196,41 @@ async def search_books(
     limit: int = Query(50, le=100),
     availability: Optional[str] = None,
 ):
-    """Search books by title or description."""
-    search_pattern = f"%{q}%"
-    query = db.query(models.Book).filter(
-        (func.lower(models.Book.title).like(func.lower(search_pattern))) |
-        (models.Book.description != None and func.lower(models.Book.description).like(func.lower(search_pattern)))
-    )
+    """Search books using hybrid semantic + keyword search."""
+    emb_service = EmbeddingService(db)
 
+    # Generate query embedding
+    query_embedding = emb_service._load_model().encode(q, convert_to_numpy=True)
+
+    # Get all books matching filters
+    all_books = db.query(models.Book)
     if availability:
-        query = query.filter(models.Book.availability == availability)
+        all_books = all_books.filter(models.Book.availability == availability)
 
-    books = query.offset(skip).limit(limit).all()
-    return [serialize_book(b) for b in books]
+    all_books = all_books.all()
+
+    # Calculate semantic scores
+    scored_books = []
+    search_pattern = f"%{q}%"
+
+    for book in all_books:
+        # Get embedding
+        book_embedding = emb_service._get_or_generate_embedding(book.id, book)
+        semantic_score = emb_service.cosine_similarity(query_embedding, book_embedding)
+
+        # Keyword bonus
+        keyword_bonus = 0.0
+        if q.lower() in (book.title or "").lower():
+            keyword_bonus = 0.3
+
+        final_score = semantic_score + keyword_bonus
+        scored_books.append((book, final_score))
+
+    # Sort by score descending
+    scored_books.sort(key=lambda x: x[1], reverse=True)
+
+    # Return top results
+    return [serialize_book(b) for b, score in scored_books[:limit]]
 
 
 @router.get("/{book_id}", response_model=BookDetailResponse)
@@ -320,3 +345,56 @@ async def delete_book(book_id: int, db: Session = Depends(get_db)):
     db.commit()
 
     return None
+
+
+@router.get("/recommendations", response_model=RecommendationResponse)
+async def get_recommendations(
+    db: Session = Depends(get_db),
+    seed_book_id: int = Query(None),
+    context: Optional[str] = Query(None, description="Natural language context for recommendations"),
+    limit: int = Query(5, le=10)
+):
+    """Get book recommendations based on semantic similarity."""
+    emb_service = EmbeddingService(db)
+
+    if seed_book_id:
+        # Get embedding for seed book
+        seed_book = db.query(models.Book).filter(models.Book.id == seed_book_id).first()
+        if not seed_book:
+            raise HTTPException(status_code=404, detail="Seed book not found")
+
+        seed_embedding = emb_service._get_or_generate_embedding(seed_book_id, seed_book)
+
+        # Find similar books
+        all_books = db.query(models.Book).filter(models.Book.id != seed_book_id).all()
+    elif context:
+        # Use context string for recommendations
+        model = emb_service._load_model()
+        context_embedding = model.encode(context, convert_to_numpy=True)
+
+        all_books = db.query(models.Book).all()
+    else:
+        raise HTTPException(status_code=400, detail="Provide seed_book_id or context")
+
+    # Calculate similarities
+    scored_books = []
+    for book in all_books:
+        if seed_book_id and book.id == seed_book_id:
+            continue
+        book_embedding = emb_service._get_or_generate_embedding(book.id, book)
+        if seed_book_id:
+            score = emb_service.cosine_similarity(seed_embedding, book_embedding)
+        else:
+            # Use context embedding
+            model = emb_service._load_model()
+            ctx_emb = model.encode(context, convert_to_numpy=True)
+            score = emb_service.cosine_similarity(ctx_emb, book_embedding)
+
+        if score > 0.1:  # Filter out very low similarity
+            scored_books.append((book, score))
+
+    # Sort and return top results
+    scored_books.sort(key=lambda x: x[1], reverse=True)
+    recommendations = [serialize_book(b) for b, score in scored_books[:limit]]
+
+    return RecommendationResponse(query=context or f"Recommendations based on book {seed_book_id}", recommendations=recommendations)
