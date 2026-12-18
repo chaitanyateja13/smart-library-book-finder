@@ -3,21 +3,14 @@
 import pytest
 from app import models
 from app.database import Base, engine, SessionLocal, get_db
-from app.routers import books
 from app.main import app
-
-
-def setup_module():
-    """Set up test database."""
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
 
 
 class TestBookListing:
     """Tests for book listing and search."""
 
     def setup_method(self):
-        """Set up test database for each test."""
+        """Set up fresh database for each test."""
         db = SessionLocal()
         db.query(models.Book).delete()
         db.query(models.Category).delete()
@@ -67,7 +60,7 @@ class TestBookListing:
         db.commit()
         db.close()
 
-        response = client.get('/api/books', params={'availability': 'Available'})
+        response = client.get('/api/books?availability=Available')
         assert response.status_code == 200
 
     def test_get_book_by_id(self, client):
@@ -103,7 +96,7 @@ class TestBookCRUD:
     """Tests for book creation, update, and deletion."""
 
     def setup_method(self):
-        """Set up test database for each test."""
+        """Set up fresh database for each test."""
         db = SessionLocal()
         db.query(models.Book).delete()
         db.query(models.Category).delete()
@@ -183,6 +176,14 @@ class TestBookCRUD:
 
 class TestCategories:
     """Tests for category operations."""
+
+    def setup_method(self):
+        """Set up fresh database for each test."""
+        db = SessionLocal()
+        db.query(models.Book).delete()
+        db.query(models.Category).delete()
+        db.commit()
+        db.close()
 
     def test_list_categories(self, client):
         """Test listing all categories."""

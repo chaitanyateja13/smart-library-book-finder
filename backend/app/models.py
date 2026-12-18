@@ -1,6 +1,6 @@
 """Database models for the Smart Library Book Finder."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, Float, ForeignKey, Table
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -22,6 +22,11 @@ book_authors = Table(
 )
 
 
+def utcnow():
+    """Timezone-aware UTC datetime."""
+    return datetime.now(timezone.utc)
+
+
 class Book(Base):
     """Book model representing library books."""
     __tablename__ = "books"
@@ -34,8 +39,8 @@ class Book(Base):
     publication_year = Column(Integer, nullable=True)
     is_sample = Column(Boolean, default=True, nullable=False)
     availability = Column(String, default="Available", nullable=False)  # Available, Issued, Unavailable
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     # Foreign key relationships
     location_id = Column(Integer, ForeignKey("locations.id"), nullable=True)
@@ -95,7 +100,7 @@ class Admin(Base):
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, nullable=False)
     hashed_password = Column(String, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
 
 class SearchLog(Base):
@@ -105,5 +110,5 @@ class SearchLog(Base):
     id = Column(Integer, primary_key=True, index=True)
     query = Column(String, nullable=False)
     result_count = Column(Integer, nullable=True)
-    timestamp = Column(DateTime, default=datetime.utcnow)
+    timestamp = Column(DateTime, default=utcnow)
     ip_address = Column(String, nullable=True)

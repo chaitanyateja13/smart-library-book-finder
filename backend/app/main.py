@@ -9,6 +9,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from app.routers import books, categories, admin, assistant
+from app.database import engine, SessionLocal, Base
+from app import models
+
+# Create tables
+Base.metadata.create_all(bind=engine)
+
+# Initialize admin user on startup
+db = SessionLocal()
+try:
+    admin.init_admin(db)
+finally:
+    db.close()
 
 app = FastAPI(
     title="Smart Library Book Finder API",

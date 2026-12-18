@@ -1,11 +1,11 @@
 """Books router for CRUD operations and search."""
 
 from typing import List, Optional
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from pydantic import BaseModel, ConfigDict
-from datetime import datetime
+from pydantic import BaseModel, ConfigDict, field_serializer
 
 from app.database import get_db
 from app import models
@@ -87,6 +87,12 @@ class BookDetailResponse(BaseModel):
     updated_at: Optional[datetime] = None
     location: Optional[dict] = None
 
+    @field_serializer('created_at', 'updated_at', when_used='json')
+    def serialize_datetime(self, value):
+        if value is None:
+            return None
+        return value.isoformat() if hasattr(value, 'isoformat') else str(value)
+
 
 def get_or_create_category(db: Session, name: str):
     """Get or create a category by name."""
@@ -134,8 +140,34 @@ def get_or_create_location(db: Session, building: str, floor: str, section: str,
     return location
 
 
+def serialize_book(book: models.Book) -> dict:
+    """Serialize a book model to a dict suitable for response models."""
+    return {
+        'id': book.id,
+        'title': book.title,
+        'description': book.description,
+        'isbn': book.isbn,
+        'publisher': book.publisher,
+        'publication_year': book.publication_year,
+        'is_sample': book.is_sample,
+        'availability': book.availability,
+        'categories': [c.name for c in (book.categories or [])],
+        'authors': [a.name for a in (book.authors or [])],
+        'location': {
+            'building': book.location.building,
+            'floor': book.location.floor,
+            'section': book.location.section,
+            'rack': book.location.rack,
+            'shelf': book.location.shelf
+        } if book.location else None,
+        'created_at': book.created_at,
+        'updated_at': book.updated_at
+    }
+
+
 @router.get("/", response_model=List[BookResponse])
 async def list_books(
+    db: Session = Depends(get_db),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, le=100),
     availability: Optional[str] = None,
@@ -151,11 +183,12 @@ async def list_books(
         query = query.join(models.Book.categories).filter(models.Category.name == category)
 
     books = query.offset(skip).limit(limit).all()
-    return books
+    return [serialize_book(b) for b in books]
 
 
 @router.get("/search", response_model=List[BookResponse])
 async def search_books(
+    db: Session = Depends(get_db),
     q: str = Query(..., min_length=1),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, le=100),
@@ -172,7 +205,7 @@ async def search_books(
         query = query.filter(models.Book.availability == availability)
 
     books = query.offset(skip).limit(limit).all()
-    return books
+    return [serialize_book(b) for b in books]
 
 
 @router.get("/{book_id}", response_model=BookDetailResponse)
@@ -181,7 +214,7 @@ async def get_book(book_id: int, db: Session = Depends(get_db)):
     book = db.query(models.Book).filter(models.Book.id == book_id).first()
     if not book:
         raise HTTPException(status_code=404, detail="Book not found")
-    return book
+    return serialize_book(book)
 
 
 @router.post("/", response_model=BookResponse, status_code=201)
@@ -222,7 +255,7 @@ async def create_book(book: BookCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(db_book)
 
-    return db_book
+    return serialize_book(db_book)
 
 
 @router.put("/{book_id}", response_model=BookDetailResponse)
@@ -273,7 +306,7 @@ async def update_book(book_id: int, book_update: BookUpdate, db: Session = Depen
     db.commit()
     db.refresh(db_book)
 
-    return db_book
+    return serialize_book(db_book)
 
 
 @router.delete("/{book_id}", status_code=204)
